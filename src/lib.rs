@@ -1,12 +1,10 @@
 #![no_std]
-extern crate alloc;
-use alloc::{boxed::Box, vec::Vec as StdVec};
+
 use soroban_sdk::{contract, contracterror, contractimpl, symbol_short, Bytes, Env, Symbol};
-use ultrahonk_rust_verifier::{
-    ec, hash, utils::load_vk_from_bytes, UltraHonkVerifier, PROOF_BYTES,
-};
+use ultrahonk_rust_verifier::{utils::load_vk_from_bytes, UltraHonkVerifier, PROOF_BYTES};
+
 mod backend;
-use backend::{SorobanBn254, SorobanKeccak};
+use backend::init_soroban_backends;
 
 /// Contract
 #[contract]
@@ -36,32 +34,52 @@ impl UltraHonkVerifierContract {
 
     /// Verify an UltraHonk proof using the stored VK.
     pub fn verify_proof(env: Env, public_inputs: Bytes, proof_bytes: Bytes) -> Result<(), Error> {
-        hash::set_soroban_hash_backend(Box::new(SorobanKeccak::new(&env)));
-        ec::set_soroban_bn254_backend(Box::new(SorobanBn254::new(&env)));
-        let proof_vec: StdVec<u8> = proof_bytes.to_alloc_vec();
-        if proof_vec.len() != PROOF_BYTES {
+        // Initialize backends with function pointers (no allocation)
+        init_soroban_backends(&env);
+
+        // Validate proof length
+        if proof_bytes.len() as usize != PROOF_BYTES {
             return Err(Error::ProofParseError);
         }
 
+        // Load VK from storage
         let vk_bytes: Bytes = env
             .storage()
             .instance()
             .get(&Self::key_vk())
             .ok_or(Error::VkNotSet)?;
-        // Deserialize verification key bytes
-        let vk_vec: StdVec<u8> = vk_bytes.to_alloc_vec();
-        let vk = load_vk_from_bytes(&vk_vec).ok_or(Error::VkParseError)?;
 
-        // Verifier (moves vk)
+        // Convert to slices without heap allocation
+        // Use fixed-size buffers on the stack
+        let mut vk_buf = [0u8; 2048]; // VK is typically ~1760 bytes
+        let vk_len = vk_bytes.len() as usize;
+        if vk_len > vk_buf.len() {
+            return Err(Error::VkParseError);
+        }
+        vk_bytes.copy_into_slice(&mut vk_buf[..vk_len]);
+
+        let mut proof_buf = [0u8; PROOF_BYTES];
+        proof_bytes.copy_into_slice(&mut proof_buf);
+
+        // Parse VK
+        let vk = load_vk_from_bytes(&vk_buf[..vk_len]).ok_or(Error::VkParseError)?;
+
+        // Create verifier
         let verifier = UltraHonkVerifier::new_with_vk(vk);
 
-        // Proof & public inputs
-        let pub_inputs_bytes = public_inputs.to_alloc_vec();
+        // Public inputs
+        let pub_inputs_len = public_inputs.len() as usize;
+        let mut pub_inputs_buf = [0u8; 1024]; // Usually small
+        if pub_inputs_len > pub_inputs_buf.len() {
+            return Err(Error::ProofParseError);
+        }
+        public_inputs.copy_into_slice(&mut pub_inputs_buf[..pub_inputs_len]);
 
         // Verify
         verifier
-            .verify(&proof_vec, &pub_inputs_bytes)
+            .verify(&proof_buf, &pub_inputs_buf[..pub_inputs_len])
             .map_err(|_| Error::VerificationFailed)?;
+
         Ok(())
     }
 }
