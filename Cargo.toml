@@ -8,11 +8,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 soroban-sdk = { git = "https://github.com/stellar/rs-soroban-sdk", tag = "v25.0.0-rc.1", default-features = false, features = ["alloc"] }
-ultrahonk_rust_verifier = { path = "deps/ultrahonk_rust_verifier", default-features = false, features = ["soroban-precompile"] }
-
-# Only ark-ff and ark-bn254 needed for Fr scalar field arithmetic
-ark-bn254 = { version = "0.5", default-features = false, features = ["curve"] }
-ark-ff = { version = "0.5", default-features = false }
+ultrahonk_rust_verifier = { path = "deps/ultrahonk_rust_verifier", default-features = false }
 
 [dev-dependencies]
 # Enable test helpers for local unit tests

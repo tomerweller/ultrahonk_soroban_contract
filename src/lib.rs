@@ -3,9 +3,6 @@
 use soroban_sdk::{contract, contracterror, contractimpl, symbol_short, Bytes, Env, Symbol};
 use ultrahonk_rust_verifier::{utils::load_vk_from_bytes, UltraHonkVerifier, PROOF_BYTES};
 
-mod backend;
-use backend::init_soroban_backends;
-
 /// Contract
 #[contract]
 pub struct UltraHonkVerifierContract;
@@ -34,9 +31,6 @@ impl UltraHonkVerifierContract {
 
     /// Verify an UltraHonk proof using the stored VK.
     pub fn verify_proof(env: Env, public_inputs: Bytes, proof_bytes: Bytes) -> Result<(), Error> {
-        // Initialize backends with function pointers (no allocation)
-        init_soroban_backends(&env);
-
         // Validate proof length
         if proof_bytes.len() as usize != PROOF_BYTES {
             return Err(Error::ProofParseError);
@@ -75,9 +69,9 @@ impl UltraHonkVerifierContract {
         }
         public_inputs.copy_into_slice(&mut pub_inputs_buf[..pub_inputs_len]);
 
-        // Verify
+        // Verify - pass env directly to verifier
         verifier
-            .verify(&proof_buf, &pub_inputs_buf[..pub_inputs_len])
+            .verify(&env, &proof_buf, &pub_inputs_buf[..pub_inputs_len])
             .map_err(|_| Error::VerificationFailed)?;
 
         Ok(())
